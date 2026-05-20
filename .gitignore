@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Local runtime output
+key_count_log.csv
+output/
+test-artifacts/
+
+# Editor / OS
+.idea/
+.vscode/
+Thumbs.db
+Desktop.ini
