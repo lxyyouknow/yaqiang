@@ -9,6 +9,9 @@ env/
 key_count_log.csv
 output/
 test-artifacts/
+build/
+__pycache__/
+*.spec
 
 # Editor / OS
 .idea/

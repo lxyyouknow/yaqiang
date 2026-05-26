@@ -1,31 +1,37 @@
-# Keyboard Counter (Python)
+# APM Monitor (Python)
 
-This tool listens for global keyboard key-down events on Windows, counts them per minute, and writes the result to `key_count_log.csv`.
+This tool runs on Windows and shows a live APM-style counter for your global keyboard and mouse button actions.
 
 ## Run
 
+Double-click `run_apm_monitor.bat`, or run:
+
 ```powershell
-python .\key_counter.py
+python .\apm_monitor.py
 ```
 
-## Output
+## What It Shows
 
-- One summary line is printed every minute
-- `key_count_log.csv` is created in the same directory
+- `Current APM`: actions recorded in the last 60 seconds
+- `10s Pace`: the last 10 seconds scaled to actions per minute
+- `Peak APM`: highest rolling 60-second APM seen since the last reset
+- `Total Actions`: all counted actions since launch or reset
 
-CSV columns:
+Counted actions:
 
-- `minute_start`: start time of the minute
-- `minute_end`: end time of the minute
-- `key_count`: key presses counted in that minute
-- `total_count`: total key presses since the script started
+- Keyboard key-down events
+- Left, right, middle, and X mouse button down events
 
-## Stop
+## Build EXE
 
-Press `Ctrl+C` to stop the script.
+```powershell
+python -m PyInstaller --onefile --windowed --name APMMonitor apm_monitor.py
+```
+
+The built file will be in `dist\APMMonitor.exe`.
 
 ## Notes
 
-- Counts global key presses, not just the active window
-- Counts key-down events, so key repeat while holding a key is included
-- If the hook cannot be installed, try running the terminal as Administrator
+- Counts global input, not only the active game window
+- The monitor window can stay open while you play
+- If hooks fail to install, try running as Administrator
