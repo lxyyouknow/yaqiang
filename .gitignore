@@ -18,3 +18,10 @@ __pycache__/
 .vscode/
 Thumbs.db
 Desktop.ini
+
+# Mouse Auto Down tool
+mouse_auto_down_tool/build/
+mouse_auto_down_tool/__pycache__/
+mouse_auto_down_tool/dist/*
+!mouse_auto_down_tool/dist/MouseAutoDown.exe
+!mouse_auto_down_tool/MouseAutoDown.spec
