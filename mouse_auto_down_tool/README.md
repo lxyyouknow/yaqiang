@@ -11,11 +11,11 @@ python .\mouse_auto_down.py
 ## What It Does
 
 - Click `开启` to arm the tool
-- Hold the left mouse button to automatically move the cursor downward
-- Enter a larger number for faster downward movement
+- Hold the first mouse side button to trigger movement
+- Configure fixed vertical step, horizontal step, interval, max duration, and cooldown
 - Click `停止` to disable it
-- Save named speed presets and reuse them later
-- Select an existing preset to edit its name or speed, then click `更新预设`
+- Save named presets and reuse them later
+- Select an existing preset to edit its parameters, then click `更新预设`
 - See which preset is currently active after starting
 
 ## Build EXE

@@ -10,7 +10,7 @@ from tkinter import messagebox, ttk
 
 user32 = ctypes.windll.user32
 
-VK_LBUTTON = 0x01
+VK_XBUTTON1 = 0x05
 MOUSEEVENTF_MOVE = 0x0001
 GA_ROOT = 2
 
@@ -32,24 +32,33 @@ class MouseAutoDownApp:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title("Mouse Auto Down")
-        self.root.geometry("470x420")
-        self.root.minsize(470, 420)
+        self.root.geometry("560x560")
+        self.root.minsize(560, 560)
         self.root.configure(bg="#111827")
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
 
         self.running = False
-        self.active_speed = 0
-        self.active_preset_name = ""
-        self.start_armed_at = 0.0
+        self.active_profile_name = ""
         self.editing_preset_name = ""
+        self.start_armed_at = 0.0
+        self.last_trigger_started_at = 0.0
+        self.trigger_started_at = 0.0
+        self.trigger_was_pressed = False
+        self.active_config = {}
         self.presets = self._load_presets()
+        self.pending_status_text = "当前状态：未开启"
 
-        self.speed_var = tk.StringVar(value="10")
         self.preset_name_var = tk.StringVar()
         self.selected_preset_var = tk.StringVar()
+        self.vertical_step_var = tk.StringVar(value="3")
+        self.horizontal_step_var = tk.StringVar(value="0")
+        self.interval_ms_var = tk.StringVar(value="60")
+        self.max_duration_var = tk.StringVar(value="2.5")
+        self.cooldown_ms_var = tk.StringVar(value="1200")
+
         self.status_var = tk.StringVar(value="当前状态：未开启")
-        self.current_preset_var = tk.StringVar(value="当前预设：未使用")
-        self.hint_var = tk.StringVar(value="开启后，按住鼠标左键会自动向下移动")
+        self.current_preset_var = tk.StringVar(value="当前配置：未使用")
+        self.hint_var = tk.StringVar(value="开启后，按住鼠标第一个侧键触发")
         self.editor_var = tk.StringVar(value="预设编辑：新建模式")
 
         self.stop_event = threading.Event()
@@ -57,7 +66,6 @@ class MouseAutoDownApp:
 
         self.start_button = None
         self.stop_button = None
-        self.save_button = None
         self.update_button = None
         self.preset_combo = None
 
@@ -65,74 +73,45 @@ class MouseAutoDownApp:
         self._refresh_preset_options()
         self._update_button_states()
         self._update_editor_buttons()
+        self._schedule_status_refresh()
 
         self.worker.start()
 
     def _build_ui(self):
         style = ttk.Style()
         style.theme_use("clam")
-        style.configure("Preset.TCombobox", fieldbackground="#1F2937", background="#1F2937", foreground="#F9FAFB")
+        style.configure(
+            "Preset.TCombobox",
+            fieldbackground="#1F2937",
+            background="#1F2937",
+            foreground="#F9FAFB",
+        )
 
-        title = tk.Label(
+        tk.Label(
             self.root,
-            text="鼠标自动下移工具",
+            text="鼠标侧键下移工具",
             bg="#111827",
             fg="#F9FAFB",
             font=("Segoe UI Semibold", 16),
-        )
-        title.pack(pady=(18, 10))
+        ).pack(pady=(18, 10))
 
-        description = tk.Label(
+        tk.Label(
             self.root,
             textvariable=self.hint_var,
             bg="#111827",
             fg="#9CA3AF",
             font=("Segoe UI", 10),
-        )
-        description.pack(pady=(0, 16))
+        ).pack(pady=(0, 14))
 
-        input_frame = tk.Frame(self.root, bg="#111827")
-        input_frame.pack(pady=(0, 10))
+        form = tk.Frame(self.root, bg="#111827")
+        form.pack(pady=(0, 10))
 
-        tk.Label(
-            input_frame,
-            text="速度：",
-            bg="#111827",
-            fg="#E5E7EB",
-            font=("Segoe UI", 11),
-        ).grid(row=0, column=0, padx=(0, 8), pady=4, sticky="e")
-
-        tk.Entry(
-            input_frame,
-            textvariable=self.speed_var,
-            width=14,
-            justify="center",
-            font=("Segoe UI", 11),
-        ).grid(row=0, column=1, padx=(0, 8), pady=4)
-
-        tk.Label(
-            input_frame,
-            text="像素/次",
-            bg="#111827",
-            fg="#9CA3AF",
-            font=("Segoe UI", 10),
-        ).grid(row=0, column=2, pady=4, sticky="w")
-
-        tk.Label(
-            input_frame,
-            text="预设名：",
-            bg="#111827",
-            fg="#E5E7EB",
-            font=("Segoe UI", 11),
-        ).grid(row=1, column=0, padx=(0, 8), pady=4, sticky="e")
-
-        tk.Entry(
-            input_frame,
-            textvariable=self.preset_name_var,
-            width=14,
-            justify="center",
-            font=("Segoe UI", 11),
-        ).grid(row=1, column=1, padx=(0, 8), pady=4)
+        self._add_form_row(form, 0, "预设名：", self.preset_name_var)
+        self._add_form_row(form, 1, "垂直步长：", self.vertical_step_var, "像素/次")
+        self._add_form_row(form, 2, "水平偏移：", self.horizontal_step_var, "像素/次")
+        self._add_form_row(form, 3, "执行间隔：", self.interval_ms_var, "毫秒")
+        self._add_form_row(form, 4, "最长持续：", self.max_duration_var, "秒")
+        self._add_form_row(form, 5, "触发冷却：", self.cooldown_ms_var, "毫秒")
 
         tk.Label(
             self.root,
@@ -145,7 +124,7 @@ class MouseAutoDownApp:
         preset_action_frame = tk.Frame(self.root, bg="#111827")
         preset_action_frame.pack(pady=(0, 12))
 
-        self.save_button = tk.Button(
+        tk.Button(
             preset_action_frame,
             text="保存新预设",
             width=12,
@@ -155,8 +134,7 @@ class MouseAutoDownApp:
             activeforeground="white",
             relief=tk.FLAT,
             command=self.save_preset,
-        )
-        self.save_button.pack(side=tk.LEFT, padx=6)
+        ).pack(side=tk.LEFT, padx=6)
 
         self.update_button = tk.Button(
             preset_action_frame,
@@ -198,7 +176,7 @@ class MouseAutoDownApp:
         self.preset_combo = ttk.Combobox(
             preset_select_frame,
             textvariable=self.selected_preset_var,
-            width=24,
+            width=28,
             state="readonly",
             style="Preset.TCombobox",
         )
@@ -217,7 +195,7 @@ class MouseAutoDownApp:
             activebackground="#059669",
             activeforeground="white",
             relief=tk.FLAT,
-            command=self.start_auto_move,
+            command=self.start_tool,
         )
         self.start_button.pack(side=tk.LEFT, padx=8)
 
@@ -230,7 +208,7 @@ class MouseAutoDownApp:
             activebackground="#374151",
             activeforeground="#9CA3AF",
             relief=tk.FLAT,
-            command=self.stop_auto_move,
+            command=self.stop_tool,
             state=tk.DISABLED,
         )
         self.stop_button.pack(side=tk.LEFT, padx=8)
@@ -254,16 +232,96 @@ class MouseAutoDownApp:
 
         tk.Label(
             self.root,
-            text="选中预设后会自动进入编辑模式。开启后等待 0.3 秒生效，鼠标位于本窗口上方时不会下移。",
+            text="触发键固定为鼠标第一个侧键。参数全部为固定值，不做随机抖动。鼠标停在本窗口上方时不会触发。",
             bg="#111827",
             fg="#6B7280",
             font=("Segoe UI", 9),
-            wraplength=420,
+            wraplength=500,
             justify="center",
         ).pack()
 
+    def _add_form_row(self, parent, row, label_text, variable, unit_text=""):
+        tk.Label(
+            parent,
+            text=label_text,
+            bg="#111827",
+            fg="#E5E7EB",
+            font=("Segoe UI", 11),
+        ).grid(row=row, column=0, padx=(0, 8), pady=4, sticky="e")
+
+        tk.Entry(
+            parent,
+            textvariable=variable,
+            width=16,
+            justify="center",
+            font=("Segoe UI", 11),
+        ).grid(row=row, column=1, padx=(0, 8), pady=4)
+
+        tk.Label(
+            parent,
+            text=unit_text,
+            bg="#111827",
+            fg="#9CA3AF",
+            font=("Segoe UI", 10),
+        ).grid(row=row, column=2, pady=4, sticky="w")
+
     def _default_presets(self):
-        return {"默认 10": 10, "默认 20": 20, "默认 50": 50}
+        return {
+            "基础模式": {
+                "vertical_step": 3,
+                "horizontal_step": 0,
+                "interval_ms": 60,
+                "max_duration_s": 2.5,
+                "cooldown_ms": 1200,
+            },
+            "轻下移": {
+                "vertical_step": 2,
+                "horizontal_step": 0,
+                "interval_ms": 70,
+                "max_duration_s": 2.0,
+                "cooldown_ms": 1200,
+            },
+            "强下移": {
+                "vertical_step": 4,
+                "horizontal_step": 0,
+                "interval_ms": 55,
+                "max_duration_s": 2.5,
+                "cooldown_ms": 1200,
+            },
+        }
+
+    def _normalize_preset(self, preset_value):
+        if isinstance(preset_value, int):
+            return {
+                "vertical_step": preset_value,
+                "horizontal_step": 0,
+                "interval_ms": 60,
+                "max_duration_s": 2.5,
+                "cooldown_ms": 1200,
+            }
+
+        if not isinstance(preset_value, dict):
+            return None
+
+        try:
+            vertical_step = int(preset_value["vertical_step"])
+            horizontal_step = int(preset_value.get("horizontal_step", 0))
+            interval_ms = int(preset_value.get("interval_ms", 60))
+            max_duration_s = float(preset_value.get("max_duration_s", 2.5))
+            cooldown_ms = int(preset_value.get("cooldown_ms", 1200))
+        except (KeyError, TypeError, ValueError):
+            return None
+
+        if vertical_step <= 0 or interval_ms <= 0 or max_duration_s <= 0 or cooldown_ms < 0:
+            return None
+
+        return {
+            "vertical_step": vertical_step,
+            "horizontal_step": horizontal_step,
+            "interval_ms": interval_ms,
+            "max_duration_s": max_duration_s,
+            "cooldown_ms": cooldown_ms,
+        }
 
     def _load_presets(self):
         if not CONFIG_PATH.exists():
@@ -274,10 +332,16 @@ class MouseAutoDownApp:
         except (json.JSONDecodeError, OSError):
             return self._default_presets()
 
+        if not isinstance(data, dict):
+            return self._default_presets()
+
         presets = {}
-        for name, speed in data.items():
-            if isinstance(name, str) and isinstance(speed, int) and speed > 0:
-                presets[name] = speed
+        for name, value in data.items():
+            if not isinstance(name, str):
+                continue
+            normalized = self._normalize_preset(value)
+            if normalized:
+                presets[name] = normalized
 
         return presets or self._default_presets()
 
@@ -293,6 +357,14 @@ class MouseAutoDownApp:
         elif preset_names:
             self.selected_preset_var.set(preset_names[0])
             self.preset_combo.set(preset_names[0])
+
+    def _set_status(self, text):
+        self.pending_status_text = text
+
+    def _schedule_status_refresh(self):
+        self.status_var.set(self.pending_status_text)
+        if not self.stop_event.is_set():
+            self.root.after(80, self._schedule_status_refresh)
 
     def _update_button_states(self):
         if self.running:
@@ -346,20 +418,58 @@ class MouseAutoDownApp:
             )
             self.editor_var.set("预设编辑：新建模式")
 
-    def _get_speed(self):
-        raw_value = self.speed_var.get().strip()
+    def _get_int(self, variable, label, min_value=None, allow_negative=False):
+        raw_value = variable.get().strip()
         try:
-            speed = int(raw_value)
+            value = int(raw_value)
         except ValueError:
-            raise ValueError("速度必须是数字。")
+            raise ValueError(f"{label}必须是整数。")
 
-        if speed <= 0:
-            raise ValueError("速度必须大于 0。")
+        if not allow_negative and value < 0:
+            raise ValueError(f"{label}不能小于 0。")
 
-        if speed > 200:
-            raise ValueError("速度建议不要超过 200。")
+        if min_value is not None and value < min_value:
+            raise ValueError(f"{label}不能小于 {min_value}。")
 
-        return speed
+        return value
+
+    def _get_float(self, variable, label, min_value=None):
+        raw_value = variable.get().strip()
+        try:
+            value = float(raw_value)
+        except ValueError:
+            raise ValueError(f"{label}必须是数字。")
+
+        if min_value is not None and value < min_value:
+            raise ValueError(f"{label}不能小于 {min_value}。")
+
+        return value
+
+    def _read_form_config(self):
+        vertical_step = self._get_int(self.vertical_step_var, "垂直步长", min_value=1)
+        horizontal_step = self._get_int(self.horizontal_step_var, "水平偏移", allow_negative=True)
+        interval_ms = self._get_int(self.interval_ms_var, "执行间隔", min_value=1)
+        max_duration_s = self._get_float(self.max_duration_var, "最长持续", min_value=0.1)
+        cooldown_ms = self._get_int(self.cooldown_ms_var, "触发冷却", min_value=0)
+
+        if vertical_step > 50:
+            raise ValueError("垂直步长建议不要超过 50。")
+        if abs(horizontal_step) > 20:
+            raise ValueError("水平偏移建议控制在 -20 到 20。")
+        if interval_ms > 1000:
+            raise ValueError("执行间隔建议不要超过 1000 毫秒。")
+        if max_duration_s > 30:
+            raise ValueError("最长持续建议不要超过 30 秒。")
+        if cooldown_ms > 10000:
+            raise ValueError("触发冷却建议不要超过 10000 毫秒。")
+
+        return {
+            "vertical_step": vertical_step,
+            "horizontal_step": horizontal_step,
+            "interval_ms": interval_ms,
+            "max_duration_s": max_duration_s,
+            "cooldown_ms": cooldown_ms,
+        }
 
     def _validate_preset_name(self):
         preset_name = self.preset_name_var.get().strip()
@@ -367,10 +477,17 @@ class MouseAutoDownApp:
             raise ValueError("请先输入预设名称。")
         return preset_name
 
+    def _apply_config_to_form(self, config):
+        self.vertical_step_var.set(str(config["vertical_step"]))
+        self.horizontal_step_var.set(str(config["horizontal_step"]))
+        self.interval_ms_var.set(str(config["interval_ms"]))
+        self.max_duration_var.set(str(config["max_duration_s"]))
+        self.cooldown_ms_var.set(str(config["cooldown_ms"]))
+
     def save_preset(self):
         try:
             preset_name = self._validate_preset_name()
-            speed = self._get_speed()
+            config = self._read_form_config()
         except ValueError as exc:
             messagebox.showerror("输入错误", str(exc))
             return
@@ -381,12 +498,12 @@ class MouseAutoDownApp:
             self.on_preset_selected()
             return
 
-        self.presets[preset_name] = speed
+        self.presets[preset_name] = config
         self._save_presets_to_disk()
         self._refresh_preset_options()
         self.selected_preset_var.set(preset_name)
-        self.current_preset_var.set(f"当前预设：{preset_name}（速度 {speed}）")
-        self.status_var.set(f"当前状态：预设 {preset_name} 已保存")
+        self.current_preset_var.set(f"当前配置：{preset_name}")
+        self._set_status(f"当前状态：预设 {preset_name} 已保存")
         self.clear_editor(keep_status=True)
 
     def update_preset(self):
@@ -396,7 +513,7 @@ class MouseAutoDownApp:
 
         try:
             new_name = self._validate_preset_name()
-            speed = self._get_speed()
+            config = self._read_form_config()
         except ValueError as exc:
             messagebox.showerror("输入错误", str(exc))
             return
@@ -408,13 +525,13 @@ class MouseAutoDownApp:
         if new_name != self.editing_preset_name:
             del self.presets[self.editing_preset_name]
 
-        self.presets[new_name] = speed
+        self.presets[new_name] = config
         self._save_presets_to_disk()
         self.editing_preset_name = new_name
         self._refresh_preset_options()
         self.selected_preset_var.set(new_name)
-        self.current_preset_var.set(f"当前预设：{new_name}（速度 {speed}）")
-        self.status_var.set(f"当前状态：预设 {new_name} 已更新")
+        self.current_preset_var.set(f"当前配置：{new_name}")
+        self._set_status(f"当前状态：预设 {new_name} 已更新")
         self._update_editor_buttons()
 
     def clear_editor(self, keep_status=False):
@@ -422,11 +539,11 @@ class MouseAutoDownApp:
         self.preset_name_var.set("")
         selected_name = self.selected_preset_var.get().strip()
         if selected_name in self.presets:
-            self.speed_var.set(str(self.presets[selected_name]))
+            self._apply_config_to_form(self.presets[selected_name])
         else:
-            self.speed_var.set("10")
+            self._apply_config_to_form(self._default_presets()["基础模式"])
         if not keep_status:
-            self.status_var.set("当前状态：未开启")
+            self._set_status("当前状态：未开启")
         self._update_editor_buttons()
 
     def on_preset_selected(self, _event=None):
@@ -434,46 +551,50 @@ class MouseAutoDownApp:
         if preset_name and preset_name in self.presets:
             self.editing_preset_name = preset_name
             self.preset_name_var.set(preset_name)
-            self.speed_var.set(str(self.presets[preset_name]))
+            self._apply_config_to_form(self.presets[preset_name])
             if not self.running:
-                self.current_preset_var.set(f"当前预设：{preset_name}（速度 {self.presets[preset_name]}）")
+                self.current_preset_var.set(f"当前配置：{preset_name}")
             self._update_editor_buttons()
 
-    def start_auto_move(self):
+    def start_tool(self):
         try:
-            speed = self._get_speed()
+            config = self._read_form_config()
         except ValueError as exc:
             messagebox.showerror("输入错误", str(exc))
             return
 
         preset_name = self.selected_preset_var.get().strip()
-        if preset_name and preset_name in self.presets and self.presets[preset_name] == speed:
-            self.active_preset_name = preset_name
+        if preset_name in self.presets and self.presets[preset_name] == config:
+            self.active_profile_name = preset_name
         else:
-            self.active_preset_name = "手动输入"
+            self.active_profile_name = "手动输入"
 
-        self.active_speed = speed
+        self.active_config = config
         self.running = True
         self.start_armed_at = time.monotonic() + 0.3
-        self.status_var.set(f"当前状态：已开启（速度 {speed}）")
-        self.current_preset_var.set(f"当前预设：{self.active_preset_name}（速度 {speed}）")
+        self.trigger_started_at = 0.0
+        self.trigger_was_pressed = False
+        self._set_status("当前状态：已开启，等待侧键触发")
+        self.current_preset_var.set(f"当前配置：{self.active_profile_name}")
         self._update_button_states()
 
-    def stop_auto_move(self):
+    def stop_tool(self):
         self.running = False
-        self.active_speed = 0
+        self.active_config = {}
         self.start_armed_at = 0.0
-        self.status_var.set("当前状态：已停止")
+        self.trigger_started_at = 0.0
+        self.trigger_was_pressed = False
+        self._set_status("当前状态：已停止")
         self._update_button_states()
 
     def _on_stop_button_press(self, _event):
-        self.stop_auto_move()
+        self.stop_tool()
 
-    def _left_button_pressed(self):
-        return bool(user32.GetAsyncKeyState(VK_LBUTTON) & 0x8000)
+    def _side_button_pressed(self):
+        return bool(user32.GetAsyncKeyState(VK_XBUTTON1) & 0x8000)
 
-    def _move_mouse_down(self, distance):
-        user32.mouse_event(MOUSEEVENTF_MOVE, 0, distance, 0, 0)
+    def _move_mouse(self, horizontal_distance, vertical_distance):
+        user32.mouse_event(MOUSEEVENTF_MOVE, horizontal_distance, vertical_distance, 0, 0)
 
     def _cursor_on_app_window(self):
         point = POINT()
@@ -487,17 +608,52 @@ class MouseAutoDownApp:
         root_hwnd = user32.GetAncestor(hovered_hwnd, GA_ROOT)
         return root_hwnd == self.root.winfo_id()
 
+    def _can_start_trigger(self, now):
+        cooldown_s = self.active_config["cooldown_ms"] / 1000.0
+        return now - self.last_trigger_started_at >= cooldown_s
+
     def _move_loop(self):
         while not self.stop_event.is_set():
-            if self.running:
-                if time.monotonic() < self.start_armed_at:
+            if not self.running:
+                time.sleep(0.01)
+                continue
+
+            now = time.monotonic()
+            if now < self.start_armed_at:
+                time.sleep(0.01)
+                continue
+
+            pressed = self._side_button_pressed()
+            if not pressed:
+                self.trigger_started_at = 0.0
+                self.trigger_was_pressed = False
+                time.sleep(0.01)
+                continue
+
+            if self._cursor_on_app_window():
+                time.sleep(0.01)
+                continue
+
+            if not self.trigger_was_pressed:
+                if not self._can_start_trigger(now):
+                    self._set_status("当前状态：冷却中，等待再次触发")
                     time.sleep(0.01)
                     continue
-                if self._left_button_pressed() and not self._cursor_on_app_window():
-                    self._move_mouse_down(self.active_speed)
-                    time.sleep(0.01)
-                    continue
-            time.sleep(0.01)
+                self.trigger_started_at = now
+                self.last_trigger_started_at = now
+                self.trigger_was_pressed = True
+                self._set_status("当前状态：侧键触发中")
+
+            if now - self.trigger_started_at > self.active_config["max_duration_s"]:
+                self._set_status("当前状态：已到最长持续时间")
+                time.sleep(0.01)
+                continue
+
+            self._move_mouse(
+                self.active_config["horizontal_step"],
+                self.active_config["vertical_step"],
+            )
+            time.sleep(self.active_config["interval_ms"] / 1000.0)
 
     def on_close(self):
         self.running = False

@@ -1,7 +1,23 @@
 {
-  "默认 10": 10,
-  "默认 20": 20,
-  "默认 50": 50,
-  "berry": 10,
-  "aug": 4
+  "基础模式": {
+    "vertical_step": 3,
+    "horizontal_step": 0,
+    "interval_ms": 60,
+    "max_duration_s": 2.5,
+    "cooldown_ms": 1200
+  },
+  "轻下移": {
+    "vertical_step": 2,
+    "horizontal_step": 0,
+    "interval_ms": 70,
+    "max_duration_s": 2.0,
+    "cooldown_ms": 1200
+  },
+  "强下移": {
+    "vertical_step": 4,
+    "horizontal_step": 0,
+    "interval_ms": 55,
+    "max_duration_s": 2.5,
+    "cooldown_ms": 1200
+  }
 }
